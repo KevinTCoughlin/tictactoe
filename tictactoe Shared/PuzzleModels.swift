@@ -286,6 +286,11 @@ public struct UserPuzzleProfile: Codable {
     
     /// Count of solved puzzles by difficulty (for efficient average calculations)
     private var solvedCountsByDifficulty: [PuzzleDifficulty: Int]
+
+    /// Attempts and solves since reaching the current difficulty. Optional so
+    /// profiles saved before these fields existed still decode.
+    private var levelAttempts: Int?
+    private var levelSolves: Int?
     
     /// User preferences for notification timing
     public var preferredNotificationHour: Int
@@ -315,11 +320,21 @@ public struct UserPuzzleProfile: Codable {
         return (Double(totalSolved) / Double(totalAttempts)) * 100
     }
     
+    /// Attempts made since reaching the current difficulty
+    public var attemptsAtCurrentLevel: Int {
+        levelAttempts ?? 0
+    }
+
+    /// Puzzles solved since reaching the current difficulty
+    public var solvedAtCurrentLevel: Int {
+        levelSolves ?? 0
+    }
+
     /// Whether user should level up to next difficulty
     public var shouldLevelUp: Bool {
-        // Level up criteria: solve rate > 80% for current difficulty with at least 10 attempts
-        guard totalAttempts >= 10 else { return false }
-        guard successRate >= 80 else { return false }
+        // Level up criteria: solve rate >= 80% at the current difficulty with at least 10 attempts there
+        guard attemptsAtCurrentLevel >= 10 else { return false }
+        guard Double(solvedAtCurrentLevel) >= Double(attemptsAtCurrentLevel) * 0.8 else { return false }
         
         // Check if already at max difficulty
         guard currentDifficulty != .expert else { return false }
@@ -344,9 +359,11 @@ public struct UserPuzzleProfile: Codable {
         countsTowardStreak: Bool = false
     ) {
         totalAttempts += 1
+        levelAttempts = attemptsAtCurrentLevel + 1
         
         if solved {
             totalSolved += 1
+            levelSolves = solvedAtCurrentLevel + 1
             totalPoints += puzzle.difficulty.points
             
             // Update type preferences
@@ -412,8 +429,10 @@ public struct UserPuzzleProfile: Codable {
         case .advanced:
             currentDifficulty = .expert
         case .expert:
-            break // Already at max
+            return // Already at max
         }
+        levelAttempts = 0
+        levelSolves = 0
     }
     
     /// Resets the streak (e.g., after missing days)

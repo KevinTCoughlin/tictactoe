@@ -137,11 +137,16 @@ final class PuzzleScene: SKScene {
     
     /// Number of hints shown for current puzzle
     private var hintsShown = 0
+
+    /// Identifies the delayed reset after a wrong move; moves are ignored while it is pending.
+    private var pendingResetID: Int?
+    private var resetCounter = 0
     
     /// Strategist used to choose deterministic opponent responses in two-move puzzles.
     private let puzzleStrategist = PuzzleStrategist()
     
-    /// Callback when puzzle is completed
+    /// Callback when puzzle is completed. Also called with `false` for each
+    /// wrong move, so failed tries count toward the player's success rate.
     var onPuzzleCompleted: ((GamePuzzle, Bool, TimeInterval) -> Void)?
     
     /// Callback to load next puzzle
@@ -243,6 +248,7 @@ final class PuzzleScene: SKScene {
         currentPuzzle = puzzle
         board = puzzle.board
         isCompleted = false
+        pendingResetID = nil
         hintsShown = 0
         startTime = Date()
         
@@ -314,8 +320,8 @@ final class PuzzleScene: SKScene {
             return
         }
         
-        // Handle puzzle move
-        if !isCompleted {
+        // Handle puzzle move (ignored while a wrong move is on screen waiting to reset)
+        if !isCompleted && pendingResetID == nil {
             attemptMove(at: location)
         }
     }
@@ -342,6 +348,13 @@ final class PuzzleScene: SKScene {
         guard let cellIndex = gridLayout.cellIndex(at: location) else { return }
         guard !board.isCellOccupied(at: cellIndex) else { return }
         
+        let verdict = PuzzleRules.judge(
+            move: cellIndex,
+            on: board,
+            puzzle: puzzle,
+            playerMovesSoFar: currentAttempt?.moveSequence.count ?? 0
+        )
+        
         // Record the move
         currentAttempt?.recordMove(cellIndex)
         
@@ -361,82 +374,48 @@ final class PuzzleScene: SKScene {
         
         SoundManager.shared.playTurn()
         
-        // Check if move is correct
-        if puzzle.isCorrectMove(cellIndex) {
-            handleCorrectMove(puzzle, board: board)
-        } else {
-            handleIncorrectMove()
+        switch verdict {
+        case .solved:
+            completePuzzle(success: true)
+            
+        case .awaitOpponent:
+            // A move that still forces a win in a two-move puzzle: the opponent replies
+            guard let boardAfterOpponent = applyOpponentResponse(to: board) else {
+                completePuzzle(success: false)
+                return
+            }
+            self.board = boardAfterOpponent
+            
+            if boardAfterOpponent.isGameOver {
+                completePuzzle(success: boardAfterOpponent.winner == puzzle.currentPlayer)
+                return
+            }
+            updateStatus()
+            
+        case .incorrect:
+            handleIncorrectMove(puzzle)
         }
     }
     
-    private func handleCorrectMove(_ puzzle: GamePuzzle, board: GameBoard) {
-        switch puzzle.type {
-        case .oneMove:
-            // One-move puzzles complete immediately
-            completePuzzle(success: true)
-            
-        case .twoMove:
-            guard isExpectedTwoMoveStep(for: puzzle) else {
-                handleIncorrectMove()
-                return
-            }
-
-            if board.winner == puzzle.currentPlayer {
-                completePuzzle(success: true)
-                return
-            }
-
-            // Check if sequence is complete
-            let movesMade = currentAttempt?.moveSequence.count ?? 0
-            if movesMade >= puzzle.solution.count {
-                if validateTwoMoveSolution(board: board, puzzle: puzzle) {
-                    completePuzzle(success: true)
-                } else {
-                    completePuzzle(success: false)
-                }
-            } else {
-                guard let boardAfterOpponent = applyOpponentResponse(to: board) else {
-                    completePuzzle(success: false)
-                    return
-                }
-                self.board = boardAfterOpponent
-
-                if boardAfterOpponent.isGameOver {
-                    completePuzzle(success: boardAfterOpponent.winner == puzzle.currentPlayer)
-                    return
-                }
-                updateStatus()
-            }
-            
-        case .defensive:
-            // Defensive puzzles complete when block is made
-            completePuzzle(success: true)
-        }
-    }
-    
-    private func handleIncorrectMove() {
+    private func handleIncorrectMove(_ puzzle: GamePuzzle) {
         // Show failure feedback
         showFeedback("Try Again", color: Configuration.failureColor)
         SoundManager.shared.playDraw()
         
-        // Slight delay before allowing retry
+        // Count the wrong move as a failed attempt
+        let timeElapsed = startTime.map { Date().timeIntervalSince($0) } ?? 0
+        onPuzzleCompleted?(puzzle, false, timeElapsed)
+        
+        // Slight delay before allowing retry; moves are blocked until then
+        resetCounter += 1
+        let resetID = resetCounter
+        pendingResetID = resetID
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-            self?.resetPuzzle()
+            guard let self, self.pendingResetID == resetID else { return }
+            self.resetPuzzle()
         }
     }
     
-    private func validateTwoMoveSolution(board: GameBoard, puzzle: GamePuzzle) -> Bool {
-        let recordedMoves = currentAttempt?.moveSequence ?? []
-        guard recordedMoves == puzzle.solution else { return false }
-        return board.winner == puzzle.currentPlayer
-    }
-
-    private func isExpectedTwoMoveStep(for puzzle: GamePuzzle) -> Bool {
-        let recordedMoves = currentAttempt?.moveSequence ?? []
-        let expectedPrefix = Array(puzzle.solution.prefix(recordedMoves.count))
-        return recordedMoves == expectedPrefix
-    }
-
     private func applyOpponentResponse(to board: GameBoard) -> GameBoard? {
         guard let opponentMove = puzzleStrategist.findBestMove(for: board) else {
             return board
@@ -549,6 +528,7 @@ final class PuzzleScene: SKScene {
     
     private func resetPuzzle() {
         guard let puzzle = currentPuzzle else { return }
+        pendingResetID = nil
         
         // Reset board to initial state
         board = puzzle.board
