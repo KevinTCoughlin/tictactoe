@@ -379,26 +379,12 @@ final class PuzzleStrategist {
     
     /// Validates that a puzzle has a valid solution
     ///
+    /// Checks that the position is legal (including whose turn it is) and that the
+    /// stored solution solves it. See `PuzzleRules.isValid(_:)`.
+    ///
     /// - Parameter puzzle: The puzzle to validate
     /// - Returns: true if puzzle is solvable and solution is correct
     func validatePuzzle(_ puzzle: GamePuzzle) -> Bool {
-        let board = puzzle.board
-        
-        switch puzzle.type {
-        case .oneMove:
-            // Validate there is exactly one winning move
-            let winningMoves = findWinningMoves(for: board)
-            return winningMoves.count == 1 && puzzle.isCorrectMove(winningMoves[0])
-            
-        case .twoMove:
-            // Validate the two-move sequence leads to a win
-            guard puzzle.solution.count == 2 else { return false }
-            return analyzeMoveSequence(board: board, moves: puzzle.solution)
-            
-        case .defensive:
-            // Validate blocking move prevents opponent's win
-            let blockingMoves = findBlockingMoves(for: board)
-            return !blockingMoves.isEmpty && puzzle.solution.allSatisfy { blockingMoves.contains($0) }
-        }
+        PuzzleRules.isValid(puzzle)
     }
 }

@@ -238,65 +238,22 @@ public final class AIOpponent {
     
     // MARK: - Fallback Strategy
     
-    /// Simple rule-based AI as fallback when Foundation Models unavailable
+    /// Offline AI used when Foundation Models is unavailable or returns an invalid move.
+    /// Easy uses a simple win/block/center/corner heuristic; medium searches the full
+    /// game tree but occasionally plays the easy move; hard plays perfectly.
     private func calculateFallbackMove(for board: GameBoard) -> Int {
-        let availableMoves = getAvailableMoves(for: board)
-        guard !availableMoves.isEmpty else {
-            return 0 // Should never happen in valid game
+        let strength: TicTacToeSolver.Strength
+        switch difficulty {
+        case .easy:
+            strength = .casual
+        case .medium, .adaptive:
+            strength = .strong(blunderChance: 0.2)
+        case .hard:
+            strength = .perfect
         }
-        
-        // 1. Check for winning move
-        if let winningMove = findWinningMove(for: board, player: board.currentPlayer) {
-            return winningMove
-        }
-        
-        // 2. Block opponent's winning move
-        if let blockingMove = findWinningMove(for: board, player: board.currentPlayer.opponent) {
-            return blockingMove
-        }
-        
-        // 3. Take center if available
-        if availableMoves.contains(4) {
-            return 4
-        }
-        
-        // 4. Take a corner
-        let corners = [0, 2, 6, 8]
-        let availableCorners = corners.filter { availableMoves.contains($0) }
-        if let corner = availableCorners.randomElement() {
-            return corner
-        }
-        
-        // 5. Take any available move
-        return availableMoves.randomElement() ?? availableMoves[0]
-    }
-    
-    private func findWinningMove(for board: GameBoard, player: Player) -> Int? {
-        let availableMoves = getAvailableMoves(for: board)
-        
-        // Return the first move that would create a win by examining the board state
-        for move in availableMoves where wouldWin(board: board, player: player, move: move) {
-            return move
-        }
-        
-        return nil
-    }
-    
-    /// Checks if a hypothetical move would result in a win for the specified player
-    private func wouldWin(board: GameBoard, player: Player, move: Int) -> Bool {
-        // Get the player's current mask
-        let currentMask = (player == .x) ? board.xMask : board.oMask
-        
-        // Calculate what the mask would be with this move
-        let cellBit = 1 << (8 - move)
-        let hypotheticalMask = currentMask | cellBit
-        
-        // Check if the hypothetical mask matches any winning pattern
-        for pattern in GameBoard.winningPatterns where (hypotheticalMask & pattern.mask) == pattern.mask {
-            return true
-        }
-        
-        return false
+        return TicTacToeSolver.move(for: board, strength: strength)
+            ?? TicTacToeSolver.emptyCells(of: board).first
+            ?? 0 // Should never happen in valid game
     }
 }
 

@@ -68,7 +68,9 @@
 				PuzzleManager.swift,
 				PuzzleModels.swift,
 				PuzzleNotificationManager.swift,
+				PuzzleRules.swift,
 				PuzzleScene.swift,
+				TicTacToeSolver.swift,
 				WinningLineAnimator.swift,
 			);
 			target = 0BB1DFA72EB7C92C00B5F7ED /* tictactoe iOS */;

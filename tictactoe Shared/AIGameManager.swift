@@ -45,11 +45,18 @@ final class AIGameManager {
     /// Logger for debugging
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "tictactoe", category: "AIGameManager")
     
-    /// Callback when AI wants to make a move
-    var onAIMove: ((Int) -> Void)?
+    /// Callback when AI wants to make a move. The board is the position the move
+    /// was computed for, so the receiver can drop it if the game has moved on.
+    var onAIMove: ((Int, GameBoard) -> Void)?
     
     /// Whether AI is currently thinking
     private(set) var isAIThinking = false
+    
+    /// The in-flight AI move calculation, cancelled on reset.
+    private var aiTask: Task<Void, Never>?
+    
+    /// Incremented for every request and reset, so a stale result is dropped.
+    private var requestGeneration = 0
     
     // MARK: - Initialization
     
@@ -105,35 +112,40 @@ final class AIGameManager {
         }
         
         isAIThinking = true
+        requestGeneration += 1
+        let requestID = requestGeneration
         logger.debug("AI thinking started...")
         
-        Task {
+        aiTask = Task { [weak self] in
             do {
                 // Add slight delay for better UX (feels more natural)
                 try await Task.sleep(for: .milliseconds(300))
                 
-                let move = try await aiOpponent.calculateMove(for: board)
+                guard let self else { return }
+                let move = try await self.aiOpponent.calculateMove(for: board)
                 
-                logger.info("AI decided to play at position \(move)")
+                // Drop the result if the game was reset or another request started meanwhile
+                guard !Task.isCancelled, requestID == self.requestGeneration else { return }
                 
-                // Notify via callback
-                await MainActor.run {
-                    isAIThinking = false
-                    onAIMove?(move)
-                }
+                self.logger.info("AI decided to play at position \(move)")
+                self.isAIThinking = false
+                self.aiTask = nil
+                self.onAIMove?(move, board)
                 
             } catch {
-                logger.error("AI move calculation failed: \(error.localizedDescription)")
-                
-                await MainActor.run {
-                    isAIThinking = false
-                }
+                guard let self, requestID == self.requestGeneration else { return }
+                self.logger.error("AI move calculation failed: \(error.localizedDescription)")
+                self.isAIThinking = false
+                self.aiTask = nil
             }
         }
     }
     
-    /// Resets AI state for a new game
+    /// Resets AI state for a new game, cancelling any move still being calculated
     func reset() {
+        requestGeneration += 1
+        aiTask?.cancel()
+        aiTask = nil
         aiOpponent.reset()
         isAIThinking = false
         logger.debug("AI manager reset")

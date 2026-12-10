@@ -249,12 +249,12 @@ final class PuzzleGenerator {
         // Puzzle 2: Simple column completion (O to move)
         // X - O
         // X - O
-        // - - -
+        // - X -
         puzzles.append(GamePuzzle(
             id: "beginner_col_1",
             type: .oneMove,
             difficulty: .beginner,
-            xMask: 0b100_100_000,
+            xMask: 0b100_100_010,
             oMask: 0b001_001_000,
             currentPlayer: .o,
             solution: [8],
@@ -279,14 +279,14 @@ final class PuzzleGenerator {
         ))
         
         // Puzzle 4: Anti-diagonal win (O to move)
-        // - - O
+        // - X O
         // X O X
         // - - -
         puzzles.append(GamePuzzle(
             id: "beginner_diag_2",
             type: .oneMove,
             difficulty: .beginner,
-            xMask: 0b000_101_000,
+            xMask: 0b010_101_000,
             oMask: 0b001_010_000,
             currentPlayer: .o,
             solution: [6],
@@ -299,12 +299,12 @@ final class PuzzleGenerator {
         // Puzzle 5: Block opponent's row (X to move)
         // O O -
         // X - -
-        // - - -
+        // - - X
         puzzles.append(GamePuzzle(
             id: "beginner_block_1",
             type: .defensive,
             difficulty: .beginner,
-            xMask: 0b000_100_000,
+            xMask: 0b000_100_001,
             oMask: 0b110_000_000,
             currentPlayer: .x,
             solution: [2],
@@ -348,13 +348,13 @@ final class PuzzleGenerator {
         
         // Puzzle 8: Corner trap (O to move)
         // O X X
-        // - O -
+        // - O X
         // - - -
         puzzles.append(GamePuzzle(
             id: "intermediate_corner_1",
             type: .oneMove,
             difficulty: .intermediate,
-            xMask: 0b011_000_000,
+            xMask: 0b011_001_000,
             oMask: 0b100_010_000,
             currentPlayer: .o,
             solution: [8],
@@ -409,7 +409,7 @@ final class PuzzleGenerator {
             xMask: 0b010_001_010,
             oMask: 0b000_110_000,
             currentPlayer: .o,
-            solution: [0, 8], // Corner forks the 0-4-8 diagonal and 0-3-6 column
+            solution: [0, 8], // Corner forks the 0-4-8 diagonal and 0-3-6 column; 6 also forces a win
             hint: "Find the forcing sequence!",
             tags: ["two_move", "force"]
         ))
@@ -461,7 +461,7 @@ final class PuzzleGenerator {
             xMask: 0b010_100_010,
             oMask: 0b000_011_000,
             currentPlayer: .o,
-            solution: [2, 6], // Corner forks the 2-4-6 diagonal and 2-5-8 column
+            solution: [2, 6], // Corner forks the 2-4-6 diagonal and 2-5-8 column; 8 also forces a win
             hint: "Master-level tactics required!",
             tags: ["two_move", "expert"]
         ))
@@ -469,12 +469,12 @@ final class PuzzleGenerator {
         // Puzzle 15: Expert defense (X to move)
         // O - X
         // - O -
-        // - - -
+        // - X -
         puzzles.append(GamePuzzle(
             id: "expert_defend_1",
             type: .defensive,
             difficulty: .expert,
-            xMask: 0b001_000_000,
+            xMask: 0b001_000_010,
             oMask: 0b100_010_000,
             currentPlayer: .x,
             solution: [8],
@@ -491,7 +491,7 @@ final class PuzzleGenerator {
     ///
     /// Call this during testing to ensure all static puzzles are valid.
     /// A valid puzzle must:
-    /// - Have a legal board position
+    /// - Have a legal board position, including whose turn it is
     /// - Have a unique optimal solution
     /// - Match its stated type and difficulty
     func validateAllPuzzles() -> [String: Bool] {

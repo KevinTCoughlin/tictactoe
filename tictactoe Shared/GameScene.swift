@@ -99,8 +99,8 @@ final class GameScene: SKScene {
     @available(iOS 26.0, macOS 15.2, *)
     private lazy var aiManager: AIGameManager = {
         let manager = AIGameManager(difficulty: .medium)
-        manager.onAIMove = { [weak self] cellIndex in
-            self?.handleAIMove(at: cellIndex)
+        manager.onAIMove = { [weak self] cellIndex, computedFor in
+            self?.handleAIMove(at: cellIndex, computedFor: computedFor)
         }
         return manager
     }()
@@ -381,6 +381,10 @@ final class GameScene: SKScene {
     
     /// Attempts to make a move at the tapped location.
     private func attemptMove(at location: CGPoint) {
+        // Ignore taps while it is the AI's turn, so the human can't place the AI's mark
+        if #available(iOS 26.0, macOS 15.2, *) {
+            guard !aiManager.isAIThinking, !aiManager.isAITurn(for: board) else { return }
+        }
         guard let cellIndex = gridLayout.cellIndex(at: location) else { return }
         guard board.makeMove(at: cellIndex) else { return }
         
@@ -405,7 +409,11 @@ final class GameScene: SKScene {
     
     /// Handles when the AI makes a move
     @available(iOS 26.0, macOS 15.2, *)
-    private func handleAIMove(at cellIndex: Int) {
+    private func handleAIMove(at cellIndex: Int, computedFor computedBoard: GameBoard) {
+        // Apply only if the board is still the one the AI computed for and it is still the AI's turn
+        guard board.hasSamePosition(as: computedBoard),
+              !board.isGameOver,
+              aiManager.isAITurn(for: board) else { return }
         guard board.makeMove(at: cellIndex) else {
             // AI made an invalid move - this shouldn't happen
             return
