@@ -36,6 +36,27 @@ public nonisolated struct PuzzleDay: Codable, Hashable, Comparable, Sendable, Cu
         self.day = day
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case year, month, day
+    }
+
+    /// Decodes a saved day, rejecting one outside the calendar. A damaged
+    /// save could otherwise hold a year so large that `dayNumber` overflows,
+    /// which would crash every launch.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let year = try container.decode(Int.self, forKey: .year)
+        let month = try container.decode(Int.self, forKey: .month)
+        let day = try container.decode(Int.self, forKey: .day)
+        guard (1...9999).contains(year), (1...12).contains(month), (1...31).contains(day) else {
+            throw DecodingError.dataCorrupted(DecodingError.Context(
+                codingPath: decoder.codingPath,
+                debugDescription: "No such day: \(year)-\(month)-\(day)"
+            ))
+        }
+        self.init(year: year, month: month, day: day)
+    }
+
     /// The Gregorian date of `date` in `timeZone`.
     public init(_ date: Date, in timeZone: TimeZone) {
         var calendar = Calendar(identifier: .gregorian)
@@ -117,6 +138,25 @@ public nonisolated struct PuzzleClock: Sendable {
     /// Today's local calendar day.
     public var today: PuzzleDay {
         day(of: now())
+    }
+
+    /// How long to wait before reminding the user that today's daily would
+    /// extend their streak: `preferred`, but no later than `lead` before
+    /// local midnight, when the streak is lost. Nil when less than a minute
+    /// is left before that point.
+    public func streakReminderDelay(
+        preferred: TimeInterval,
+        lead: TimeInterval = 60 * 60
+    ) -> TimeInterval? {
+        let now = now()
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone()
+        // The start of tomorrow. Where daylight saving skips midnight it is
+        // 01:00, so step a day from now, not from the start of today.
+        guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: now) else { return nil }
+        let midnight = calendar.startOfDay(for: tomorrow)
+        let delay = min(preferred, midnight.addingTimeInterval(-lead).timeIntervalSince(now))
+        return delay >= 60 ? delay : nil
     }
 }
 

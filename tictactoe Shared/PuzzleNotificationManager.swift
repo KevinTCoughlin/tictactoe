@@ -134,7 +134,8 @@ final class PuzzleNotificationManager: NSObject {
     
     /// Schedules a streak reminder notification.
     ///
-    /// Sent if user hasn't completed puzzle within 24 hours to maintain streak.
+    /// Sent later the same day if today's daily puzzle is still unsolved,
+    /// before the streak is lost at local midnight.
     func scheduleStreakReminder() {
         guard isAuthorized else { return }
         
@@ -142,6 +143,10 @@ final class PuzzleNotificationManager: NSObject {
         let puzzleManager = PuzzleManager.shared
         let streak = puzzleManager.currentStreak
         guard streak > 0, !puzzleManager.isDailyPuzzleCompleted else { return }
+
+        // Up to 20 hours from now, but at the latest an hour before local
+        // midnight: a reminder after midnight comes once the streak is gone.
+        guard let delay = PuzzleClock.system.streakReminderDelay(preferred: 20 * 60 * 60) else { return }
         
         // Cancel existing reminder
         notificationCenter.removePendingNotificationRequests(withIdentifiers: [NotificationID.streakReminder])
@@ -153,8 +158,7 @@ final class PuzzleNotificationManager: NSObject {
         content.sound = .default
         content.categoryIdentifier = "PUZZLE_STREAK"
         
-        // Trigger in 20 hours if not completed
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 20 * 60 * 60, repeats: false)
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false)
         
         let request = UNNotificationRequest(
             identifier: NotificationID.streakReminder,
