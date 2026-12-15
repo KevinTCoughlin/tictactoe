@@ -143,7 +143,7 @@ if let data = PuzzleManager.shared.exportTrainingData() {
 
 ### Training Pipeline
 
-1. **Collect Data**: System automatically records `PuzzleAttempt` objects
+1. **Collect Data**: System automatically records `PuzzleAttempt` objects. Each one is saved as it finishes, and the newest 500 (`PuzzleManager.maxStoredAttempts`) are kept, so export before older ones are dropped
 2. **Export**: Use `exportTrainingData()` to get JSON training data
 3. **Train Model**: Train Core ML model with collected data
 4. **Deploy**: Add trained `.mlmodelc` file to app bundle
