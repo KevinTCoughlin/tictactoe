@@ -17,6 +17,9 @@ final class PuzzleViewController: UIViewController {
     
     /// The puzzle scene
     private var puzzleScene: PuzzleScene?
+
+    /// The puzzle on screen, and the day it is the daily puzzle for
+    private var servedPuzzle: ServedPuzzle?
     
     /// The SpriteKit view
     private var skView: SKView? {
@@ -123,9 +126,11 @@ final class PuzzleViewController: UIViewController {
     
     // MARK: - Puzzle Management
     
+    /// Shows today's daily puzzle until it is solved, then practice puzzles.
     private func loadPuzzle() {
-        let puzzle = PuzzleManager.shared.generatePuzzle()
-        puzzleScene?.presentPuzzle(puzzle)
+        let served = PuzzleManager.shared.nextPuzzle()
+        servedPuzzle = served
+        puzzleScene?.presentPuzzle(served.puzzle, isDaily: served.isDaily)
     }
     
     private func loadNextPuzzle() {
@@ -133,17 +138,26 @@ final class PuzzleViewController: UIViewController {
     }
     
     private func handlePuzzleCompleted(puzzle: GamePuzzle, solved: Bool, time: TimeInterval) {
+        // A daily puzzle counts for the day it was served for, even if
+        // midnight passes before it is solved.
+        let dailyDay = servedPuzzle?.puzzle.id == puzzle.id ? servedPuzzle?.dailyDay : nil
+
         // Record completion
         Task { @MainActor in
-            PuzzleManager.shared.recordPuzzleCompletion(
+            let streakOutcome = PuzzleManager.shared.recordPuzzleCompletion(
                 puzzle: puzzle,
                 solved: solved,
-                timeInSeconds: time
+                timeInSeconds: time,
+                dailyPuzzleDay: dailyDay
             )
+
+            if streakOutcome == .counted {
+                PuzzleNotificationManager.shared.handleDailyPuzzleCompleted()
+            }
             
             // Show brief celebration
             if solved {
-                showCompletionMessage(puzzle: puzzle, time: time)
+                showCompletionMessage(puzzle: puzzle, time: time, streakOutcome: streakOutcome)
             }
         }
     }
@@ -151,7 +165,9 @@ final class PuzzleViewController: UIViewController {
     // MARK: - UI Actions
     
     private func showStats() {
-        let stats = PuzzleManager.shared.getSummaryStatistics()
+        let manager = PuzzleManager.shared
+        let stats = manager.getSummaryStatistics()
+        let dailyStatus = manager.isDailyPuzzleCompleted ? "Solved ✅" : "Not solved yet"
         
         let alert = UIAlertController(
             title: "Puzzle Statistics",
@@ -161,6 +177,7 @@ final class PuzzleViewController: UIViewController {
             Total Solved: \(stats.totalSolved) / \(stats.totalAttempts)
             Success Rate: \(String(format: "%.1f", stats.successRate))%
             
+            Today's Daily Puzzle: \(dailyStatus)
             Current Streak: \(stats.currentStreak) 🔥
             Longest Streak: \(stats.longestStreak)
             
@@ -173,15 +190,30 @@ final class PuzzleViewController: UIViewController {
         present(alert, animated: true)
     }
     
-    private func showCompletionMessage(puzzle: GamePuzzle, time: TimeInterval) {
+    private func showCompletionMessage(
+        puzzle: GamePuzzle,
+        time: TimeInterval,
+        streakOutcome: DailyStreak.Outcome?
+    ) {
         let points = puzzle.difficulty.points
+        var message = """
+        Time: \(String(format: "%.1f", time))s
+        Points: +\(points) ⭐️
+        """
+
+        switch streakOutcome {
+        case .counted:
+            let streak = PuzzleManager.shared.currentStreak
+            message += "\nDaily streak: \(streak) \(streak == 1 ? "day" : "days") 🔥"
+        case .tooLate:
+            message += "\nThis daily puzzle has expired, so it doesn't count toward your streak."
+        case .alreadyCounted, .clockBehind, nil:
+            break
+        }
         
         let alert = UIAlertController(
             title: "Puzzle Complete! ✨",
-            message: """
-            Time: \(String(format: "%.1f", time))s
-            Points: +\(points) ⭐️
-            """,
+            message: message,
             preferredStyle: .alert
         )
         

@@ -122,6 +122,9 @@ final class PuzzleScene: SKScene {
     
     /// Current puzzle being solved
     private var currentPuzzle: GamePuzzle?
+
+    /// Whether the current puzzle is the daily puzzle
+    private var isDailyPuzzle = false
     
     /// Current board state (modified as user makes moves)
     private var board: GameBoard?
@@ -244,8 +247,13 @@ final class PuzzleScene: SKScene {
     // MARK: - Puzzle Presentation
     
     /// Presents a new puzzle to solve.
-    func presentPuzzle(_ puzzle: GamePuzzle) {
+    ///
+    /// - Parameters:
+    ///   - puzzle: The puzzle to show
+    ///   - isDaily: Whether it is the daily puzzle, which the status line shows
+    func presentPuzzle(_ puzzle: GamePuzzle, isDaily: Bool = false) {
         currentPuzzle = puzzle
+        isDailyPuzzle = isDaily
         board = puzzle.board
         isCompleted = false
         pendingResetID = nil
@@ -563,7 +571,8 @@ final class PuzzleScene: SKScene {
         case .expert: difficultyEmoji = "⭐️⭐️⭐️⭐️"
         }
         
-        statusLabel.text = "\(difficultyEmoji) \(puzzle.difficulty.rawValue.capitalized) • \(puzzle.type.displayName)"
+        let dailyPrefix = isDailyPuzzle ? "📅 Daily • " : ""
+        statusLabel.text = "\(dailyPrefix)\(difficultyEmoji) \(puzzle.difficulty.rawValue.capitalized) • \(puzzle.type.displayName)"
     }
     
     private func showFeedback(_ text: String, color: SKColor) {

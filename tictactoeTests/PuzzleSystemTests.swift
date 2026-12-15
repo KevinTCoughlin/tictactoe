@@ -78,13 +78,10 @@ final class PuzzleSystemTests: XCTestCase {
             solution: [2]
         )
         
-        // Record first successful attempt
-        profile.recordPuzzleAttempt(
-            puzzle: puzzle,
-            solved: true,
-            timeInSeconds: 10.0,
-            countsTowardStreak: true
-        )
+        // Record first successful attempt, as the daily puzzle
+        let today = PuzzleDay(year: 2026, month: 12, day: 14)
+        profile.recordPuzzleAttempt(puzzle: puzzle, solved: true, timeInSeconds: 10.0)
+        profile.recordDailySolve(of: today, on: today, at: Date())
         
         XCTAssertEqual(profile.currentStreak, 1)
         XCTAssertEqual(profile.longestStreak, 1)
@@ -266,6 +263,22 @@ final class PuzzleSystemTests: XCTestCase {
         XCTAssertEqual(puzzle1.id, puzzle2.id)
     }
     
+    func testPuzzleGeneratorDailyPuzzleRotatesByLocalDay() {
+        let generator = PuzzleGenerator()
+        let today = PuzzleDay(year: 2026, month: 12, day: 14)
+        let tomorrow = PuzzleDay(year: 2026, month: 12, day: 15)
+
+        XCTAssertEqual(generator.generateDailyPuzzle(for: today).id, generator.generateDailyPuzzle(for: today).id)
+        XCTAssertNotEqual(generator.generateDailyPuzzle(for: today).id, generator.generateDailyPuzzle(for: tomorrow).id)
+
+        // The Date overload uses the local day in the current time zone
+        let now = Date()
+        XCTAssertEqual(
+            generator.generateDailyPuzzle(for: now).id,
+            generator.generateDailyPuzzle(for: PuzzleDay(now, in: .autoupdatingCurrent)).id
+        )
+    }
+    
     func testPuzzleGeneratorDifficultyFiltering() {
         let generator = PuzzleGenerator()
         
@@ -331,6 +344,134 @@ final class PuzzleSystemTests: XCTestCase {
         
         XCTAssertNotNil(dailyPuzzle)
         XCTAssertEqual(dailyPuzzle.id, manager.dailyPuzzle?.id)
+    }
+    
+    // MARK: - Daily Puzzle Flow
+
+    private func makeDefaults() -> UserDefaults {
+        let suiteName = "PuzzleSystemTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        addTeardownBlock { defaults.removePersistentDomain(forName: suiteName) }
+        return defaults
+    }
+
+    @MainActor
+    func testPuzzleModeServesDailyPuzzleUntilSolved() {
+        let newYork = TimeZone(identifier: "America/New_York")!
+        let testClock = TestPuzzleClock(wallClock(2026, 12, 14, 9, 0, in: newYork), timeZone: newYork)
+        let manager = PuzzleManager(defaults: makeDefaults(), clock: testClock.clock)
+        let today = PuzzleDay(year: 2026, month: 12, day: 14)
+
+        let first = manager.nextPuzzle()
+        XCTAssertTrue(first.isDaily)
+        XCTAssertEqual(first.dailyDay, today)
+        XCTAssertEqual(first.puzzle.id, PuzzleGenerator().generateDailyPuzzle(for: today).id)
+        XCTAssertEqual(manager.dailyPuzzle?.id, first.puzzle.id)
+
+        // A wrong move doesn't count, and the daily is served again
+        XCTAssertNil(manager.recordPuzzleCompletion(puzzle: first.puzzle, solved: false, timeInSeconds: 2, dailyPuzzleDay: today))
+        XCTAssertTrue(manager.nextPuzzle().isDaily)
+
+        XCTAssertEqual(
+            manager.recordPuzzleCompletion(puzzle: first.puzzle, solved: true, timeInSeconds: 5, dailyPuzzleDay: today),
+            .counted
+        )
+        XCTAssertTrue(manager.isDailyPuzzleCompleted)
+        XCTAssertEqual(manager.currentStreak, 1)
+        XCTAssertEqual(manager.getSummaryStatistics().currentStreak, 1)
+
+        // Then practice puzzles, which don't touch the streak
+        let practice = manager.nextPuzzle()
+        XCTAssertFalse(practice.isDaily)
+        XCTAssertNil(manager.recordPuzzleCompletion(puzzle: practice.puzzle, solved: true, timeInSeconds: 5))
+        XCTAssertEqual(manager.currentStreak, 1)
+
+        // Solving the daily again the same day doesn't count twice
+        XCTAssertEqual(
+            manager.recordPuzzleCompletion(puzzle: first.puzzle, solved: true, timeInSeconds: 5, dailyPuzzleDay: today),
+            .alreadyCounted
+        )
+        XCTAssertEqual(manager.currentStreak, 1)
+    }
+
+    @MainActor
+    func testPracticeSolveOfTodaysPuzzleDoesNotCount() {
+        let newYork = TimeZone(identifier: "America/New_York")!
+        let testClock = TestPuzzleClock(wallClock(2026, 12, 14, 9, 0, in: newYork), timeZone: newYork)
+        let manager = PuzzleManager(defaults: makeDefaults(), clock: testClock.clock)
+        let daily = manager.getDailyPuzzle()
+
+        // Same puzzle, but not served as the daily
+        manager.recordPuzzleCompletion(puzzle: daily, solved: true, timeInSeconds: 5)
+        XCTAssertEqual(manager.currentStreak, 0)
+
+        // A puzzle that isn't the daily for the given day is not counted
+        let tomorrow = PuzzleDay(year: 2026, month: 12, day: 15)
+        XCTAssertNil(manager.recordPuzzleCompletion(puzzle: daily, solved: true, timeInSeconds: 5, dailyPuzzleDay: tomorrow))
+        XCTAssertFalse(manager.isDailyPuzzleCompleted)
+    }
+
+    @MainActor
+    func testDailyStreakSurvivesRelaunchAndResetsAfterMissedDay() {
+        let newYork = TimeZone(identifier: "America/New_York")!
+        let defaults = makeDefaults()
+        let testClock = TestPuzzleClock(wallClock(2026, 12, 14, 21, 0, in: newYork), timeZone: newYork)
+
+        func solveDaily(_ manager: PuzzleManager) -> DailyStreak.Outcome? {
+            let served = manager.nextPuzzle()
+            XCTAssertTrue(served.isDaily)
+            return manager.recordPuzzleCompletion(
+                puzzle: served.puzzle,
+                solved: true,
+                timeInSeconds: 5,
+                dailyPuzzleDay: served.dailyDay
+            )
+        }
+
+        XCTAssertEqual(solveDaily(PuzzleManager(defaults: defaults, clock: testClock.clock)), .counted)
+
+        // Relaunch the next day
+        testClock.now = wallClock(2026, 12, 15, 7, 0, in: newYork)
+        let nextDay = PuzzleManager(defaults: defaults, clock: testClock.clock)
+        XCTAssertEqual(nextDay.currentStreak, 1)
+        XCTAssertFalse(nextDay.isDailyPuzzleCompleted)
+        XCTAssertEqual(solveDaily(nextDay), .counted)
+        XCTAssertEqual(nextDay.currentStreak, 2)
+
+        // Relaunch the same day: already done
+        let sameDay = PuzzleManager(defaults: defaults, clock: testClock.clock)
+        XCTAssertTrue(sameDay.isDailyPuzzleCompleted)
+        XCTAssertFalse(sameDay.nextPuzzle().isDaily)
+        XCTAssertEqual(sameDay.currentStreak, 2)
+
+        // Dec 16 missed: the streak shows 0, then restarts at 1
+        testClock.now = wallClock(2026, 12, 17, 7, 0, in: newYork)
+        let afterGap = PuzzleManager(defaults: defaults, clock: testClock.clock)
+        XCTAssertEqual(afterGap.currentStreak, 0)
+        XCTAssertEqual(afterGap.getSummaryStatistics().longestStreak, 2)
+        XCTAssertEqual(solveDaily(afterGap), .counted)
+        XCTAssertEqual(afterGap.currentStreak, 1)
+    }
+
+    @MainActor
+    func testDailyOpenAcrossMidnightCountsForItsDay() {
+        let newYork = TimeZone(identifier: "America/New_York")!
+        let testClock = TestPuzzleClock(wallClock(2026, 12, 14, 23, 58, in: newYork), timeZone: newYork)
+        let manager = PuzzleManager(defaults: makeDefaults(), clock: testClock.clock)
+
+        let served = manager.nextPuzzle()
+        testClock.now = wallClock(2026, 12, 15, 0, 1, in: newYork)
+        XCTAssertEqual(
+            manager.recordPuzzleCompletion(puzzle: served.puzzle, solved: true, timeInSeconds: 180, dailyPuzzleDay: served.dailyDay),
+            .counted
+        )
+        XCTAssertEqual(manager.currentStreak, 1)
+
+        // The new day's daily is next
+        let next = manager.nextPuzzle()
+        XCTAssertEqual(next.dailyDay, PuzzleDay(year: 2026, month: 12, day: 15))
+        manager.recordPuzzleCompletion(puzzle: next.puzzle, solved: true, timeInSeconds: 5, dailyPuzzleDay: next.dailyDay)
+        XCTAssertEqual(manager.currentStreak, 2)
     }
     
     // MARK: - Integration Tests

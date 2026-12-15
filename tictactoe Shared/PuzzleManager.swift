@@ -30,14 +30,20 @@ final class PuzzleManager: ObservableObject {
     
     /// Current daily puzzle
     @Published private(set) var dailyPuzzle: GamePuzzle?
-    
-    /// Whether daily puzzle has been completed today
-    @Published private(set) var isDailyPuzzleCompleted: Bool = false
+
+    /// Local calendar day `dailyPuzzle` was served for
+    @Published private(set) var dailyPuzzleDay: PuzzleDay?
     
     // MARK: - Properties
     
     /// Puzzle generator
     private let generator = PuzzleGenerator()
+
+    /// Where profile and attempt data are saved
+    private let defaults: UserDefaults
+
+    /// Source of the current time and time zone
+    private let clock: PuzzleClock
     
     /// Storage for puzzle attempts (for ML training)
     private var attemptHistory: [PuzzleAttempt] = []
@@ -50,14 +56,20 @@ final class PuzzleManager: ObservableObject {
     private enum Keys {
         static let userProfile = "puzzle_user_profile"
         static let attemptHistory = "puzzle_attempt_history"
-        static let lastDailyPuzzleDate = "puzzle_last_daily_date"
+        /// No longer written. The day now lives in the user profile.
+        static let legacyLastDailyPuzzleDate = "puzzle_last_daily_date"
     }
     
     // MARK: - Initialization
     
-    private init() {
+    /// Creates a manager. The app uses `shared`. Tests pass their own
+    /// defaults and clock.
+    init(defaults: UserDefaults = .standard, clock: PuzzleClock = .system) {
+        self.defaults = defaults
+        self.clock = clock
+
         // Load user profile
-        if let data = UserDefaults.standard.data(forKey: Keys.userProfile),
+        if let data = defaults.data(forKey: Keys.userProfile),
            let profile = try? JSONDecoder().decode(UserPuzzleProfile.self, from: data) {
             self.userProfile = profile
         } else {
@@ -65,13 +77,10 @@ final class PuzzleManager: ObservableObject {
         }
         
         // Load attempt history
-        if let data = UserDefaults.standard.data(forKey: Keys.attemptHistory),
+        if let data = defaults.data(forKey: Keys.attemptHistory),
            let attempts = try? JSONDecoder().decode([PuzzleAttempt].self, from: data) {
             self.attemptHistory = attempts
         }
-        
-        // Check daily puzzle status
-        checkDailyPuzzleStatus()
     }
     
     // MARK: - Puzzle Generation
@@ -81,40 +90,64 @@ final class PuzzleManager: ObservableObject {
         generator.generatePuzzle(for: userProfile, type: type)
     }
     
-    /// Gets the daily puzzle for today.
+    /// Gets the daily puzzle for today (the user's local calendar day).
     func getDailyPuzzle() -> GamePuzzle {
-        let puzzle = generator.generateDailyPuzzle()
+        let day = clock.today
+        let puzzle = generator.generateDailyPuzzle(for: day)
         dailyPuzzle = puzzle
+        dailyPuzzleDay = day
         return puzzle
+    }
+
+    /// The puzzle that puzzle mode should show next: today's daily puzzle
+    /// until it is solved, then practice puzzles for the user's level.
+    ///
+    /// Reads the clock on every call, so after midnight the next puzzle is
+    /// the new day's daily.
+    func nextPuzzle() -> ServedPuzzle {
+        guard isDailyPuzzleCompleted else {
+            let puzzle = getDailyPuzzle()
+            return ServedPuzzle(puzzle: puzzle, dailyDay: dailyPuzzleDay)
+        }
+        return ServedPuzzle(puzzle: generatePuzzle(), dailyDay: nil)
     }
     
     // MARK: - Progress Tracking
     
     /// Records a puzzle attempt and updates user profile.
+    ///
+    /// - Parameters:
+    ///   - puzzle: The puzzle that was played
+    ///   - solved: Whether it was solved
+    ///   - timeInSeconds: Time taken
+    ///   - dailyPuzzleDay: The day the puzzle was served for as a daily
+    ///     puzzle, or nil for a practice puzzle. Only a solved daily puzzle
+    ///     affects the streak, even if a practice puzzle is the same one.
+    /// - Returns: What happened to the streak, or nil if it wasn't a solved
+    ///   daily puzzle
+    @discardableResult
     func recordPuzzleCompletion(
         puzzle: GamePuzzle,
         solved: Bool,
-        timeInSeconds: TimeInterval
-    ) {
-        let solvedDailyPuzzle = puzzle.id == dailyPuzzle?.id &&
-            solved &&
-            !isDailyPuzzleCompleted
-
-        // Update user profile
+        timeInSeconds: TimeInterval,
+        dailyPuzzleDay: PuzzleDay? = nil
+    ) -> DailyStreak.Outcome? {
         userProfile.recordPuzzleAttempt(
             puzzle: puzzle,
             solved: solved,
-            timeInSeconds: timeInSeconds,
-            countsTowardStreak: solvedDailyPuzzle
+            timeInSeconds: timeInSeconds
         )
-        
-        // Check if this was the daily puzzle
-        if solvedDailyPuzzle {
-            markDailyPuzzleCompleted()
+
+        var outcome: DailyStreak.Outcome?
+        if solved,
+           let day = dailyPuzzleDay,
+           generator.generateDailyPuzzle(for: day).id == puzzle.id {
+            let now = clock.now()
+            outcome = userProfile.recordDailySolve(of: day, on: clock.day(of: now), at: now)
         }
         
-        // Save profile
         saveUserProfile()
+        return outcome
     }
     
     /// Records a puzzle attempt for ML training data.
@@ -127,42 +160,30 @@ final class PuzzleManager: ObservableObject {
         }
     }
     
-    // MARK: - Daily Puzzle Management
-    
-    private func checkDailyPuzzleStatus() {
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: Date())
-        
-        if let lastDate = UserDefaults.standard.object(forKey: Keys.lastDailyPuzzleDate) as? Date {
-            let lastDay = calendar.startOfDay(for: lastDate)
-            isDailyPuzzleCompleted = calendar.isDate(today, inSameDayAs: lastDay)
-        } else {
-            isDailyPuzzleCompleted = false
-        }
-        
-        // Update streak if needed
-        if !userProfile.isStreakActive && !isDailyPuzzleCompleted {
-            userProfile.resetStreak()
-            saveUserProfile()
-        }
+    // MARK: - Daily Puzzle State
+
+    /// Whether today's daily puzzle has been solved. Also true while the
+    /// clock is set before the last solved day, so there is nothing to earn.
+    var isDailyPuzzleCompleted: Bool {
+        userProfile.dailyStreak.isSolved(on: clock.today)
     }
-    
-    private func markDailyPuzzleCompleted() {
-        UserDefaults.standard.set(Date(), forKey: Keys.lastDailyPuzzleDate)
-        isDailyPuzzleCompleted = true
+
+    /// The daily streak as of today: 0 once a day has been missed.
+    var currentStreak: Int {
+        userProfile.dailyStreak.currentStreak(on: clock.today)
     }
     
     // MARK: - Persistence
     
     private func saveUserProfile() {
         if let data = try? JSONEncoder().encode(userProfile) {
-            UserDefaults.standard.set(data, forKey: Keys.userProfile)
+            defaults.set(data, forKey: Keys.userProfile)
         }
     }
     
     private func saveAttemptHistory() {
         if let data = try? JSONEncoder().encode(attemptHistory) {
-            UserDefaults.standard.set(data, forKey: Keys.attemptHistory)
+            defaults.set(data, forKey: Keys.attemptHistory)
         }
     }
     
@@ -188,7 +209,7 @@ final class PuzzleManager: ObservableObject {
             totalAttempts: userProfile.totalAttempts,
             totalSolved: userProfile.totalSolved,
             successRate: userProfile.successRate,
-            currentStreak: userProfile.currentStreak,
+            currentStreak: currentStreak,
             longestStreak: userProfile.longestStreak,
             totalPoints: userProfile.totalPoints,
             currentDifficulty: userProfile.currentDifficulty
@@ -209,11 +230,11 @@ final class PuzzleManager: ObservableObject {
         userProfile = UserPuzzleProfile()
         attemptHistory = []
         dailyPuzzle = nil
-        isDailyPuzzleCompleted = false
+        dailyPuzzleDay = nil
         
-        UserDefaults.standard.removeObject(forKey: Keys.userProfile)
-        UserDefaults.standard.removeObject(forKey: Keys.attemptHistory)
-        UserDefaults.standard.removeObject(forKey: Keys.lastDailyPuzzleDate)
+        defaults.removeObject(forKey: Keys.userProfile)
+        defaults.removeObject(forKey: Keys.attemptHistory)
+        defaults.removeObject(forKey: Keys.legacyLastDailyPuzzleDate)
     }
 }
 
@@ -228,4 +249,18 @@ struct PuzzleSummaryStatistics {
     let longestStreak: Int
     let totalPoints: Int
     let currentDifficulty: PuzzleDifficulty
+}
+
+// MARK: - ServedPuzzle
+
+/// A puzzle chosen for puzzle mode, and the day it is the daily puzzle for.
+struct ServedPuzzle {
+    let puzzle: GamePuzzle
+
+    /// The local day this is the daily puzzle for, or nil for practice.
+    let dailyDay: PuzzleDay?
+
+    var isDaily: Bool {
+        dailyDay != nil
+    }
 }
