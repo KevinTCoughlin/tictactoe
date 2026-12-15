@@ -71,6 +71,7 @@
 				PuzzleNotificationManager.swift,
 				PuzzleRules.swift,
 				PuzzleScene.swift,
+				PuzzleTapTarget.swift,
 				TicTacToeSolver.swift,
 				WinningLineAnimator.swift,
 			);

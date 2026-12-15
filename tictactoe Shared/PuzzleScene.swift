@@ -95,7 +95,7 @@ final class PuzzleScene: SKScene {
         label.fontSize = Configuration.buttonFontSize
         label.fontColor = .systemBlue
         label.text = "💡 Hint"
-        label.name = "hintButton"
+        label.name = PuzzleTapTarget.hintButtonName
         return label
     }()
     
@@ -104,7 +104,7 @@ final class PuzzleScene: SKScene {
         label.fontSize = Configuration.buttonFontSize
         label.fontColor = .systemBlue
         label.text = "↻ Reset"
-        label.name = "resetButton"
+        label.name = PuzzleTapTarget.resetButtonName
         return label
     }()
     
@@ -113,7 +113,7 @@ final class PuzzleScene: SKScene {
         label.fontSize = Configuration.buttonFontSize
         label.fontColor = .systemBlue
         label.text = "Next →"
-        label.name = "nextPuzzleButton"
+        label.name = PuzzleTapTarget.nextButtonName
         label.alpha = 0
         return label
     }()
@@ -322,28 +322,24 @@ final class PuzzleScene: SKScene {
     #endif
     
     private func handleTap(at location: CGPoint) {
-        // Check button taps
-        if let node = atPoint(location) as? SKLabelNode {
-            handleButtonTap(node)
-            return
+        // Only a visible button takes the tap. Other labels (the feedback over
+        // the centre cell, marks) and faded-out buttons let it reach the board.
+        let nodesUnderTap = nodes(at: location).map {
+            PuzzleTapTarget.Node(name: $0.name, alpha: $0.alpha, isHidden: $0.isHidden)
         }
-        
-        // Handle puzzle move (ignored while a wrong move is on screen waiting to reset)
-        if !isCompleted && pendingResetID == nil {
-            attemptMove(at: location)
-        }
-    }
-    
-    private func handleButtonTap(_ node: SKLabelNode) {
-        switch node.name {
-        case "hintButton":
+
+        switch PuzzleTapTarget(nodesUnderTap: nodesUnderTap) {
+        case .hint:
             showHint()
-        case "resetButton":
+        case .reset:
             resetPuzzle()
-        case "nextPuzzleButton":
+        case .next:
             onNextPuzzle?()
-        default:
-            break
+        case .board:
+            // Ignored while a wrong move is on screen waiting to reset
+            if !isCompleted && pendingResetID == nil {
+                attemptMove(at: location)
+            }
         }
     }
     

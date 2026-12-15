@@ -45,11 +45,13 @@ final class PuzzleManager: ObservableObject {
     /// Source of the current time and time zone
     private let clock: PuzzleClock
     
-    /// Storage for puzzle attempts (for ML training)
+    /// Puzzle attempts for ML training, oldest first. Saved after every
+    /// attempt and capped at `maxStoredAttempts`.
     private var attemptHistory: [PuzzleAttempt] = []
     
-    /// Maximum attempts to keep in memory before persisting
-    private let maxAttemptsInMemory = 100
+    /// The most attempts kept. Beyond it the oldest are dropped, which keeps
+    /// the saved history to roughly 100 KB of UserDefaults.
+    static let maxStoredAttempts = 500
     
     // MARK: - UserDefaults Keys
     
@@ -76,10 +78,15 @@ final class PuzzleManager: ObservableObject {
             self.userProfile = UserPuzzleProfile()
         }
         
-        // Load attempt history
+        // Load attempt history. Builds before the cap kept every attempt
+        // once they had saved 100, so trim a longer history and save it back.
         if let data = defaults.data(forKey: Keys.attemptHistory),
            let attempts = try? JSONDecoder().decode([PuzzleAttempt].self, from: data) {
             self.attemptHistory = attempts
+            if attempts.count > Self.maxStoredAttempts {
+                trimAttemptHistory()
+                saveAttemptHistory()
+            }
         }
     }
     
@@ -150,13 +157,19 @@ final class PuzzleManager: ObservableObject {
         return outcome
     }
     
-    /// Records a puzzle attempt for ML training data.
+    /// Records a puzzle attempt for ML training data and saves the history,
+    /// dropping the oldest attempts beyond `maxStoredAttempts`.
     func recordAttempt(_ attempt: PuzzleAttempt) {
         attemptHistory.append(attempt)
-        
-        // Persist if buffer is full
-        if attemptHistory.count >= maxAttemptsInMemory {
-            saveAttemptHistory()
+        trimAttemptHistory()
+        saveAttemptHistory()
+    }
+
+    /// Keeps the newest `maxStoredAttempts` attempts.
+    private func trimAttemptHistory() {
+        let excess = attemptHistory.count - Self.maxStoredAttempts
+        if excess > 0 {
+            attemptHistory.removeFirst(excess)
         }
     }
     
