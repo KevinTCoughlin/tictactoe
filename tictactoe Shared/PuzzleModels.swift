@@ -257,11 +257,13 @@ public struct UserPuzzleProfile: Codable {
     /// User's current difficulty level
     public var currentDifficulty: PuzzleDifficulty
     
-    /// Current streak of consecutive daily puzzles solved
-    public var currentStreak: Int
+    /// Consecutive days of daily puzzles solved, ending on the last counted
+    /// day. It is not reset when a day is missed, so for display use
+    /// `dailyStreak.currentStreak(on:)` (or `PuzzleManager.currentStreak`).
+    public private(set) var currentStreak: Int
     
     /// Longest streak achieved
-    public var longestStreak: Int
+    public private(set) var longestStreak: Int
     
     /// Total puzzles attempted
     public var totalAttempts: Int
@@ -272,8 +274,12 @@ public struct UserPuzzleProfile: Codable {
     /// Total points earned
     public var totalPoints: Int
     
-    /// Last puzzle completion date (for streak tracking)
-    public var lastCompletionDate: Date?
+    /// When the last counted daily puzzle was solved
+    public private(set) var lastCompletionDate: Date?
+
+    /// Local calendar day of the last counted daily puzzle. Optional so
+    /// profiles saved before this field existed still decode.
+    private var lastDailySolveDay: PuzzleDay?
     
     /// Statistics for individual puzzles
     public var puzzleStats: [String: PuzzleStatistics]
@@ -342,11 +348,13 @@ public struct UserPuzzleProfile: Codable {
         return true
     }
     
-    /// Whether streak is still active (completed puzzle within last 48 hours)
-    public var isStreakActive: Bool {
-        guard let lastDate = lastCompletionDate else { return false }
-        let hoursSinceLastCompletion = Date().timeIntervalSince(lastDate) / 3600
-        return hoursSinceLastCompletion <= 48
+    /// The daily puzzle streak, with its calendar-day rules.
+    public var dailyStreak: DailyStreak {
+        DailyStreak(
+            runLength: currentStreak,
+            longest: longestStreak,
+            lastSolvedDay: lastDailySolveDay
+        )
     }
     
     // MARK: - Methods
@@ -355,8 +363,7 @@ public struct UserPuzzleProfile: Codable {
     public mutating func recordPuzzleAttempt(
         puzzle: GamePuzzle,
         solved: Bool,
-        timeInSeconds: Double,
-        countsTowardStreak: Bool = false
+        timeInSeconds: Double
     ) {
         totalAttempts += 1
         levelAttempts = attemptsAtCurrentLevel + 1
@@ -377,11 +384,6 @@ public struct UserPuzzleProfile: Codable {
             
             // Increment solved count for this difficulty
             solvedCountsByDifficulty[puzzle.difficulty, default: 0] += 1
-            
-            // Only daily puzzle completions should affect streak tracking.
-            if countsTowardStreak {
-                updateStreak()
-            }
         }
         
         // Update puzzle-specific stats
@@ -395,28 +397,30 @@ public struct UserPuzzleProfile: Codable {
         }
     }
     
-    /// Updates the current streak based on completion timing
-    private mutating func updateStreak() {
-        let now = Date()
-        
-        if let lastDate = lastCompletionDate {
-            let hoursSinceLastCompletion = now.timeIntervalSince(lastDate) / 3600
-            
-            if hoursSinceLastCompletion <= 48 {
-                // Streak continues
-                currentStreak += 1
-                longestStreak = max(longestStreak, currentStreak)
-            } else {
-                // Streak broken
-                currentStreak = 1
-            }
-        } else {
-            // First puzzle
-            currentStreak = 1
-            longestStreak = 1
+    /// Records a solve of the daily puzzle served for `puzzleDay`.
+    ///
+    /// Call this in addition to `recordPuzzleAttempt`, which keeps the
+    /// general statistics. See `DailyStreak` for the rules.
+    ///
+    /// - Parameters:
+    ///   - puzzleDay: The local day the daily puzzle was served for
+    ///   - today: The local day of the solve
+    ///   - date: When the solve happened
+    @discardableResult
+    public mutating func recordDailySolve(
+        of puzzleDay: PuzzleDay,
+        on today: PuzzleDay,
+        at date: Date
+    ) -> DailyStreak.Outcome {
+        var streak = dailyStreak
+        let outcome = streak.recordSolve(of: puzzleDay, on: today)
+        if outcome == .counted {
+            currentStreak = streak.runLength
+            longestStreak = streak.longest
+            lastDailySolveDay = streak.lastSolvedDay
+            lastCompletionDate = date
         }
-        
-        lastCompletionDate = now
+        return outcome
     }
     
     /// Levels up the user to the next difficulty
@@ -433,11 +437,6 @@ public struct UserPuzzleProfile: Codable {
         }
         levelAttempts = 0
         levelSolves = 0
-    }
-    
-    /// Resets the streak (e.g., after missing days)
-    public mutating func resetStreak() {
-        currentStreak = 0
     }
 }
 

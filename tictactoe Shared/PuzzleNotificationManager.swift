@@ -138,9 +138,10 @@ final class PuzzleNotificationManager: NSObject {
     func scheduleStreakReminder() {
         guard isAuthorized else { return }
         
-        // Check if user has an active streak
-        let profile = PuzzleManager.shared.userProfile
-        guard profile.currentStreak > 0 else { return }
+        // Check if user has an active streak that today's puzzle would extend
+        let puzzleManager = PuzzleManager.shared
+        let streak = puzzleManager.currentStreak
+        guard streak > 0, !puzzleManager.isDailyPuzzleCompleted else { return }
         
         // Cancel existing reminder
         notificationCenter.removePendingNotificationRequests(withIdentifiers: [NotificationID.streakReminder])
@@ -148,7 +149,7 @@ final class PuzzleNotificationManager: NSObject {
         // Create content
         let content = UNMutableNotificationContent()
         content.title = "Don't Break Your Streak! 🔥"
-        content.body = "Your \(profile.currentStreak)-day streak is at risk. Complete today's puzzle!"
+        content.body = "Your \(streak)-day streak is at risk. Complete today's puzzle!"
         content.sound = .default
         content.categoryIdentifier = "PUZZLE_STREAK"
         

@@ -53,6 +53,7 @@
 				AIGameManager.swift,
 				AIOpponent.swift,
 				Assets.xcassets,
+				DailyStreak.swift,
 				GameBoard.swift,
 				GameCenterButton.swift,
 				GameCenterStatusView.swift,

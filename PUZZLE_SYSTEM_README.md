@@ -71,7 +71,7 @@ func application(_ application: UIApplication, didFinishLaunchingWithOptions lau
 
 ### Accessing Puzzle Mode
 
-From the main game screen, tap the puzzle button (🧩) to enter puzzle mode.
+From the main game screen, tap the puzzle button (🧩) to enter puzzle mode. Puzzle mode opens on today's daily puzzle (marked "📅 Daily" under the board) until it is solved, then serves practice puzzles for the player's level.
 
 ### Generating Puzzles
 
@@ -84,6 +84,9 @@ let defensivePuzzle = PuzzleManager.shared.generatePuzzle(type: .defensive)
 
 // Get today's daily puzzle
 let dailyPuzzle = PuzzleManager.shared.getDailyPuzzle()
+
+// What puzzle mode shows next: today's daily until solved, then practice
+let served = PuzzleManager.shared.nextPuzzle()  // served.dailyDay is nil for practice
 ```
 
 ### Recording Progress
@@ -96,11 +99,33 @@ PuzzleManager.shared.recordPuzzleCompletion(
     timeInSeconds: 15.0
 )
 
+// Record a daily puzzle solve: pass the day it was served for
+PuzzleManager.shared.recordPuzzleCompletion(
+    puzzle: served.puzzle,
+    solved: true,
+    timeInSeconds: 15.0,
+    dailyPuzzleDay: served.dailyDay
+)
+
 // Get user statistics
 let stats = PuzzleManager.shared.getSummaryStatistics()
 print("Streak: \(stats.currentStreak)")
 print("Success Rate: \(stats.successRate)%")
 ```
+
+The streak is shown in the puzzle statistics screen (📊 button in puzzle mode) and after each daily solve.
+
+### Daily Puzzle and Streak Rules
+
+The rules live in `DailyStreak.swift` (`PuzzleDay`, `PuzzleClock`, `DailyStreak`), which uses only Foundation and takes its clock and time zone as parameters.
+
+- **Days are local calendar dates.** A day is the Gregorian date in the device's current time zone. It changes at local midnight. Days are compared as dates, never as 24-hour spans, so 23- and 25-hour daylight-saving days count as one day each.
+- **One daily puzzle per date.** Every player gets the same puzzle on the same local date. The puzzles rotate in order from 2025-01-01.
+- **Streak.** The first daily solve starts a streak of 1. Solving the next day's daily adds 1. Missing a day shows the streak as 0, and the next solve starts again at 1. Only daily puzzles count. Practice puzzles don't count, even when they are the same puzzle.
+- **No double counting.** Each day's daily counts once.
+- **Midnight.** A daily counts for the day it was served for, so one opened at 23:58 and solved at 00:01 still counts. It must be solved by the end of the next day.
+- **Clock changes.** A solve on a day before the last counted day changes nothing, so setting the clock back can't inflate the streak. Setting it forward only skips days, which breaks the streak. Time zone travel follows the same rules: flying west can repeat a date (no extra credit), and flying east across the date line can skip one (counted as a missed day).
+- **Persistence.** The streak and its last day are saved in the user profile in `UserDefaults`, so they survive relaunch. Profiles saved by older builds still load.
 
 ## 🤖 ML Integration (Future)
 

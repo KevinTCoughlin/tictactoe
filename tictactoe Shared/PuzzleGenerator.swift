@@ -95,20 +95,19 @@ final class PuzzleGenerator {
     /// get the same puzzle on the same day. This enables leaderboards and
     /// social sharing.
     ///
+    /// - Parameter day: The local calendar day to generate the puzzle for
+    /// - Returns: The daily puzzle for that day
+    func generateDailyPuzzle(for day: PuzzleDay) -> GamePuzzle {
+        staticPuzzles[day.dailyPuzzleIndex(count: staticPuzzles.count)]
+    }
+
+    /// Generates the daily puzzle for the local calendar day of `date` in
+    /// the device's current time zone.
+    ///
     /// - Parameter date: The date for which to generate the puzzle
     /// - Returns: The daily puzzle for that date
     func generateDailyPuzzle(for date: Date = Date()) -> GamePuzzle {
-        // Use date as seed for deterministic puzzle selection
-        let calendar = Calendar.current
-        let components = calendar.dateComponents([.year, .month, .day], from: date)
-        let daysSince2025 = calendar.dateComponents([.day], from: 
-            DateComponents(year: 2025, month: 1, day: 1),
-            to: components
-        ).day ?? 0
-        
-        // Select puzzle based on day index
-        let puzzleIndex = abs(daysSince2025) % staticPuzzles.count
-        return staticPuzzles[puzzleIndex]
+        generateDailyPuzzle(for: PuzzleDay(date, in: .autoupdatingCurrent))
     }
     
     // MARK: - Static Puzzle Generation
