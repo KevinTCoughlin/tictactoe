@@ -47,7 +47,9 @@ enum PuzzleRules {
             return winningMoves.count == 1 && puzzle.isCorrectMove(winningMoves[0])
 
         case .twoMove:
+            // A position with a win on the spot is a one-move puzzle, whatever its label.
             guard puzzle.solution.count == 2,
+                  TicTacToeSolver.winningMoves(for: board).isEmpty,
                   TicTacToeSolver.forcesWinInTwo(from: board, move: puzzle.solution[0]) else { return false }
             // The second solution move must be a real win after at least one reply.
             var afterFirst = board
@@ -60,8 +62,12 @@ enum PuzzleRules {
             }
 
         case .defensive:
+            // Exactly one threat, so a block saves the game, and no win of
+            // the player's own, which would beat blocking.
             let threats = TicTacToeSolver.winningMoves(for: board.settingCurrentPlayer(board.currentPlayer.opponent))
-            return !threats.isEmpty && puzzle.solution.allSatisfy(threats.contains)
+            return threats.count == 1
+                && TicTacToeSolver.winningMoves(for: board).isEmpty
+                && puzzle.solution == threats
         }
     }
 

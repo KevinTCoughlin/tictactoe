@@ -72,8 +72,10 @@ struct GridLayout {
     func cellIndex(at point: CGPoint) -> Int? {
         guard isPointInGrid(point) else { return nil }
         
-        let column = Int((point.x - gridOrigin.x) / cellSize.width)
-        let row = Int((point.y - gridOrigin.y) / cellSize.height)
+        // The far edges belong to the last column and row. Unclamped, a tap
+        // on the right edge would wrap to the first cell of the next row.
+        let column = min(Int((point.x - gridOrigin.x) / cellSize.width), dimension - 1)
+        let row = min(Int((point.y - gridOrigin.y) / cellSize.height), dimension - 1)
         let index = row * dimension + column
         
         let maxIndex = dimension * dimension

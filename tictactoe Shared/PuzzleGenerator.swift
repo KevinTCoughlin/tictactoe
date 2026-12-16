@@ -382,17 +382,17 @@ final class PuzzleGenerator {
         // MARK: Advanced Puzzles - Two Move Wins
         
         // Puzzle 10: Two-move setup (X to move)
-        // X - -
-        // - X -
-        // O O -
+        // X O -
+        // O - X
+        // - - -
         puzzles.append(GamePuzzle(
             id: "advanced_twomove_1",
             type: .twoMove,
             difficulty: .advanced,
-            xMask: 0b100_010_000,
-            oMask: 0b000_000_110,
+            xMask: 0b100_001_000,
+            oMask: 0b010_100_000,
             currentPlayer: .x,
-            solution: [8, 2], // First X takes corner, creating two threats
+            solution: [8, 2], // Corner 8 threatens 2 (column) and 4 (diagonal); it is the only forcing move
             hint: "Set up a winning position!",
             tags: ["two_move", "setup"]
         ))
