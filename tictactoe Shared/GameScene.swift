@@ -117,6 +117,19 @@ final class GameScene: SKScene {
     
     /// Node for displaying commentary
     private lazy var commentaryDisplay = CommentaryDisplayNode()
+
+    #if os(iOS) || os(tvOS)
+    /// VoiceOver elements for the nine cells, in cell order.
+    private var cellElements: [ActionAccessibilityElement] = []
+
+    /// VoiceOver element for the status text. Activating it after the game
+    /// ends starts a new one, as a tap anywhere does.
+    private var statusElement: ActionAccessibilityElement?
+
+    /// VoiceOver elements for the AI and commentary toggles.
+    private var aiModeElement: ActionAccessibilityElement?
+    private var commentaryElement: ActionAccessibilityElement?
+    #endif
     
     /// The current grid layout based on scene dimensions.
     private var gridLayout: GridLayout {
@@ -160,6 +173,7 @@ final class GameScene: SKScene {
                 commentaryManager.generateOpeningCommentary()
             }
         }
+        refreshAccessibility()
     }
     
     /// Configures the background color based on the platform.
@@ -180,6 +194,7 @@ final class GameScene: SKScene {
             layoutAIModeButton()
             layoutCommentaryButton()
         }
+        refreshAccessibility()
     }
     
     // MARK: - Status Label
@@ -196,6 +211,7 @@ final class GameScene: SKScene {
     /// Updates the status label text based on current game state.
     private func updateStatusLabel() {
         statusLabel.text = statusText
+        refreshAccessibility()
     }
     
     /// Positions the AI mode button in the top-right corner
@@ -225,6 +241,7 @@ final class GameScene: SKScene {
         let isAIMode = aiManager.gameMode == .playerVsAI
         aiModeButton.text = isAIMode ? "AI: ON" : "AI: OFF"
         aiModeButton.fontColor = isAIMode ? .systemGreen : .systemBlue
+        refreshAccessibility()
     }
     
     /// Updates the commentary button appearance
@@ -233,6 +250,7 @@ final class GameScene: SKScene {
         let isEnabled = commentaryManager.isEnabled
         commentaryButton.text = isEnabled ? "🎙️: ON" : "🎙️: OFF"
         commentaryButton.fontColor = isEnabled ? .systemOrange : .systemBlue
+        refreshAccessibility()
     }
     
     /// The text to display in the status label based on game state.
@@ -268,6 +286,9 @@ final class GameScene: SKScene {
         )
         
         SoundManager.shared.playTurn()
+        announceForAccessibility(
+            BoardAccessibility.announcement(afterMoveAt: cellIndex, by: board.lastPlayer, on: board)
+        )
         
         // Generate commentary for this move
         if #available(iOS 26.0, macOS 15.2, *) {
@@ -381,12 +402,26 @@ final class GameScene: SKScene {
     
     /// Attempts to make a move at the tapped location.
     private func attemptMove(at location: CGPoint) {
-        // Ignore taps while it is the AI's turn, so the human can't place the AI's mark
-        if #available(iOS 26.0, macOS 15.2, *) {
-            guard !aiManager.isAIThinking, !aiManager.isAITurn(for: board) else { return }
-        }
         guard let cellIndex = gridLayout.cellIndex(at: location) else { return }
-        guard board.makeMove(at: cellIndex) else { return }
+        attemptMove(atCell: cellIndex)
+    }
+
+    /// Whether a human move is accepted now. Moves are ignored while it is
+    /// the AI's turn, so the human can't place the AI's mark.
+    private var acceptsHumanMoves: Bool {
+        if #available(iOS 26.0, macOS 15.2, *) {
+            return !aiManager.isAIThinking && !aiManager.isAITurn(for: board)
+        }
+        return true
+    }
+
+    /// Attempts to make a move in the given cell, from a tap or from VoiceOver.
+    ///
+    /// - Returns: `true` if the move was played.
+    @discardableResult
+    private func attemptMove(atCell cellIndex: Int) -> Bool {
+        guard acceptsHumanMoves else { return false }
+        guard board.makeMove(at: cellIndex) else { return false }
         
         placeMark(at: cellIndex)
         updateStatusLabel()
@@ -395,6 +430,7 @@ final class GameScene: SKScene {
         if #available(iOS 26.0, macOS 15.2, *) {
             checkForAITurn()
         }
+        return true
     }
     
     /// Checks if it's AI's turn and requests a move
@@ -423,6 +459,135 @@ final class GameScene: SKScene {
         updateStatusLabel()
     }
     
+    // MARK: - Accessibility
+
+    /// Exposes the status, the nine cells and the toggles to VoiceOver, and
+    /// keeps their labels and frames current. SpriteKit nodes are invisible
+    /// to VoiceOver, so without these the board could not be played with it.
+    func refreshAccessibility() {
+        #if os(iOS) || os(tvOS)
+        guard let view else { return }
+        if cellElements.isEmpty {
+            createAccessibilityElements(in: view)
+        }
+        let layout = gridLayout
+        let acceptsMoves = acceptsHumanMoves
+        for (index, element) in cellElements.enumerated() {
+            element.accessibilityLabel = BoardAccessibility.label(forCell: index, on: board)
+            element.accessibilityHint = BoardAccessibility.hint(forCell: index, on: board, acceptsMoves: acceptsMoves)
+            element.accessibilityTraits = BoardAccessibility.isPlayable(cell: index, on: board, acceptsMoves: acceptsMoves)
+                ? .button
+                : [.button, .notEnabled]
+            let center = layout.position(for: index)
+            let cell = CGRect(
+                x: center.x - layout.cellSize.width / 2,
+                y: center.y - layout.cellSize.height / 2,
+                width: layout.cellSize.width,
+                height: layout.cellSize.height
+            )
+            element.accessibilityFrameInContainerSpace = viewRect(for: cell, in: view)
+        }
+
+        var elements: [Any] = []
+        if let statusElement {
+            statusElement.accessibilityLabel = statusText
+            statusElement.accessibilityHint = board.isGameOver ? BoardAccessibility.playAgainHint : nil
+            statusElement.accessibilityTraits = board.isGameOver ? .button : [.staticText, .updatesFrequently]
+            statusElement.accessibilityFrameInContainerSpace = viewRect(
+                for: statusLabel.calculateAccumulatedFrame(),
+                in: view
+            )
+            elements.append(statusElement)
+        }
+        elements += cellElements
+        if #available(iOS 26.0, macOS 15.2, *) {
+            if let aiModeElement {
+                aiModeElement.accessibilityLabel = "Play against AI"
+                aiModeElement.accessibilityValue = aiManager.gameMode == .playerVsAI ? "On" : "Off"
+                aiModeElement.accessibilityHint = "Starts a new game"
+                aiModeElement.accessibilityFrameInContainerSpace = viewRect(
+                    for: aiModeButton.calculateAccumulatedFrame(),
+                    in: view
+                )
+                elements.append(aiModeElement)
+            }
+            if let commentaryElement {
+                commentaryElement.accessibilityLabel = "Commentary"
+                commentaryElement.accessibilityValue = commentaryManager.isEnabled ? "On" : "Off"
+                commentaryElement.accessibilityFrameInContainerSpace = viewRect(
+                    for: commentaryButton.calculateAccumulatedFrame(),
+                    in: view
+                )
+                elements.append(commentaryElement)
+            }
+        }
+        // Setting the elements hides the view's subviews from VoiceOver, so
+        // keep the view controller's buttons, which live in this view.
+        elements += view.subviews.filter { !$0.isHidden }
+        view.accessibilityElements = elements
+        #endif
+    }
+
+    #if os(iOS) || os(tvOS)
+    /// Creates the VoiceOver elements once the scene has a view.
+    private func createAccessibilityElements(in view: SKView) {
+        cellElements = (0..<Configuration.gridDimension * Configuration.gridDimension).map { index in
+            let element = ActionAccessibilityElement(accessibilityContainer: view)
+            element.onActivate = { [weak self] in
+                self?.attemptMove(atCell: index) ?? false
+            }
+            return element
+        }
+
+        let status = ActionAccessibilityElement(accessibilityContainer: view)
+        status.onActivate = { [weak self] in
+            guard let self, self.board.isGameOver else { return false }
+            self.resetGame()
+            return true
+        }
+        statusElement = status
+
+        if #available(iOS 26.0, macOS 15.2, *) {
+            let aiToggle = ActionAccessibilityElement(accessibilityContainer: view)
+            aiToggle.accessibilityTraits = .button
+            aiToggle.onActivate = { [weak self] in
+                self?.toggleAIMode()
+                return self != nil
+            }
+            aiModeElement = aiToggle
+
+            let commentaryToggle = ActionAccessibilityElement(accessibilityContainer: view)
+            commentaryToggle.accessibilityTraits = .button
+            commentaryToggle.onActivate = { [weak self] in
+                self?.toggleCommentary()
+                return self != nil
+            }
+            commentaryElement = commentaryToggle
+        }
+    }
+
+    /// Converts a rectangle in scene coordinates to the view's coordinates.
+    /// The scene's y axis points up and the view's down.
+    private func viewRect(for sceneRect: CGRect, in view: SKView) -> CGRect {
+        let corner = view.convert(CGPoint(x: sceneRect.minX, y: sceneRect.minY), from: self)
+        let opposite = view.convert(CGPoint(x: sceneRect.maxX, y: sceneRect.maxY), from: self)
+        return CGRect(
+            x: min(corner.x, opposite.x),
+            y: min(corner.y, opposite.y),
+            width: abs(opposite.x - corner.x),
+            height: abs(opposite.y - corner.y)
+        )
+    }
+    #endif
+
+    /// Speaks `text` if VoiceOver is running.
+    private func announceForAccessibility(_ text: String) {
+        #if os(iOS) || os(tvOS)
+        guard UIAccessibility.isVoiceOverRunning else { return }
+        UIAccessibility.post(notification: .announcement, argument: text)
+        #endif
+    }
+
     // MARK: - Game Reset
     
     /// Resets the game to its initial state.
@@ -459,3 +624,14 @@ final class GameScene: SKScene {
         #endif
     }
 }
+
+#if os(iOS) || os(tvOS)
+/// A VoiceOver element that runs an action when the user double-taps it.
+private final class ActionAccessibilityElement: UIAccessibilityElement {
+    var onActivate: (() -> Bool)?
+
+    override func accessibilityActivate() -> Bool {
+        onActivate?() ?? false
+    }
+}
+#endif

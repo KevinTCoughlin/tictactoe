@@ -79,6 +79,9 @@ final class GameViewController: UIViewController {
         setupGameCenterButton()
         setupPuzzleButton()
         observeGameCenterStatus()
+        // The scene listed its VoiceOver elements before these buttons
+        // existed; list them again so VoiceOver can reach the buttons.
+        (skView?.scene as? GameScene)?.refreshAccessibility()
     }
     
     override func viewDidAppear(_ animated: Bool) {

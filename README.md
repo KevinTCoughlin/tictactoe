@@ -96,6 +96,7 @@ tictactoe/
 - 🎨 Clean, modern UI
 - ♻️ Well-architected, testable code
 - 📱 Supports iPhone and iPad
+- ♿ VoiceOver: the board's cells, the status and the AI and commentary toggles are labelled, and each move is announced
 
 ## 🧪 Testing
 
