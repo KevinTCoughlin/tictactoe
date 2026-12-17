@@ -38,6 +38,19 @@ final class BoardAccessibilityTests: XCTestCase {
             }
         }
         XCTAssertEqual(names.count, 9, "two cells share a name")
+
+        // The rows the commentary describes, top first, left to right.
+        let rows = BoardAccessibility.rowsAsDrawn
+        XCTAssertEqual(rows.flatMap { $0 }.sorted(), Array(0..<9))
+        for (rowIndex, row) in rows.enumerated() {
+            let ys = row.map { layout.position(for: $0).y }
+            XCTAssertEqual(Set(ys).count, 1, "row \(row) is not drawn level")
+            XCTAssertEqual(row.map { layout.position(for: $0).x }, row.map { layout.position(for: $0).x }.sorted())
+            if rowIndex > 0 {
+                XCTAssertLessThan(ys[0], layout.position(for: rows[rowIndex - 1][0]).y, "row \(row) is not below the previous one")
+            }
+            XCTAssertTrue(row.allSatisfy { BoardAccessibility.cellName($0).hasPrefix(["Top", "Middle", "Bottom"][rowIndex]) || $0 == 4 })
+        }
         XCTAssertEqual(BoardAccessibility.cellName(-1), "")
         XCTAssertEqual(BoardAccessibility.cellName(9), "")
     }

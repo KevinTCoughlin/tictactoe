@@ -25,6 +25,9 @@ enum BoardAccessibility {
         return column.isEmpty ? "\(row) middle" : "\(row) \(column)"
     }
 
+    /// Cell indices row by row as drawn, top row first.
+    static let rowsAsDrawn: [[Int]] = [[6, 7, 8], [3, 4, 5], [0, 1, 2]]
+
     /// The cell's spoken label: its name and what is in it.
     static func label(forCell index: Int, on board: GameBoard) -> String {
         "\(cellName(index)), \(board.player(at: index)?.symbol ?? "empty")"

@@ -344,50 +344,20 @@ public final class AICommentator: ObservableObject {
         """
     }
     
-    /// Provides a human-friendly description of a board position
+    /// Provides a human-friendly description of a board position, named as
+    /// it is drawn on screen (cell 0 is bottom left).
     private func describePosition(_ index: Int) -> String {
-        let row = index / 3
-        let col = index % 3
-        
-        let rowDescription: String
-        switch row {
-        case 0: rowDescription = "top"
-        case 1: rowDescription = "middle"
-        case 2: rowDescription = "bottom"
-        default: rowDescription = "unknown"
-        }
-        
-        let colDescription: String
-        switch col {
-        case 0: colDescription = "left"
-        case 1: colDescription = "center"
-        case 2: colDescription = "right"
-        default: colDescription = "unknown"
-        }
-        
-        // Special case for center
-        if row == 1 && col == 1 {
+        if index == 4 {
             return "the center (position 4)"
         }
-        
-        return "the \(rowDescription) \(colDescription) (position \(index))"
+        return "the \(BoardAccessibility.cellName(index).lowercased()) (position \(index))"
     }
     
+    /// The board as drawn on screen, top row first.
     private func describeBoardState(_ board: GameBoard) -> String {
-        var result = ""
-        for row in 0..<3 {
-            for col in 0..<3 {
-                let index = row * 3 + col
-                if let player = board.player(at: index) {
-                    result += player.symbol
-                } else {
-                    result += "·"
-                }
-                if col < 2 { result += " " }
-            }
-            if row < 2 { result += "\n" }
-        }
-        return result
+        BoardAccessibility.rowsAsDrawn
+            .map { row in row.map { board.player(at: $0)?.symbol ?? "·" }.joined(separator: " ") }
+            .joined(separator: "\n")
     }
     
     // MARK: - Error Types
