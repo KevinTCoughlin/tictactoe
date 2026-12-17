@@ -33,6 +33,7 @@ enum TicTacToeSolver {
     }
 
     /// Every empty cell whose move keeps the best achievable score for the side to move.
+    /// In a lost position, only the cells that block one of the opponent's wins.
     static func optimalMoves(for board: GameBoard) -> [Int] {
         guard !board.isGameOver else { return [] }
         var cache: [Int: Int] = [:]
@@ -48,6 +49,14 @@ enum TicTacToeSolver {
             } else if value == best {
                 moves.append(move)
             }
+        }
+        // When every move loses, the opponent has two winning cells. All moves
+        // score the same, but block one of them rather than look as if the AI
+        // gave up.
+        if best < 0 {
+            let threats = winningMoves(for: board.settingCurrentPlayer(board.currentPlayer.opponent))
+            let blocks = moves.filter(threats.contains)
+            if !blocks.isEmpty { return blocks }
         }
         return moves
     }

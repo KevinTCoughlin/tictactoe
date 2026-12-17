@@ -72,7 +72,7 @@ final class PuzzleManager: ObservableObject {
 
         // Load user profile
         if let data = defaults.data(forKey: Keys.userProfile),
-           let profile = try? JSONDecoder().decode(UserPuzzleProfile.self, from: data) {
+           let profile = Self.decodeProfile(from: data) {
             self.userProfile = profile
         } else {
             self.userProfile = UserPuzzleProfile()
@@ -90,6 +90,14 @@ final class PuzzleManager: ObservableObject {
         }
     }
     
+    /// Decodes a saved profile, or returns nil if it is damaged, including
+    /// one that decodes but could not have been saved by the app.
+    static func decodeProfile(from data: Data) -> UserPuzzleProfile? {
+        guard let profile = try? JSONDecoder().decode(UserPuzzleProfile.self, from: data),
+              profile.isPlausible else { return nil }
+        return profile
+    }
+
     // MARK: - Puzzle Generation
     
     /// Generates a puzzle appropriate for the user's current level.

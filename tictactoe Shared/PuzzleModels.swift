@@ -440,6 +440,30 @@ public struct UserPuzzleProfile: Codable {
     }
 }
 
+extension UserPuzzleProfile {
+
+    /// The largest count a saved profile may hold. No one plays that many
+    /// puzzles, and it is far enough below `Int.max` that the counts can
+    /// keep growing without overflowing.
+    static let maxSavedCount = Int.max / 2
+
+    /// Whether a decoded profile could have been saved by the app. A damaged
+    /// or edited save can hold counts that trap on the next `+= 1`, a
+    /// negative count, a current streak longer than the longest one, or a
+    /// notification hour that never comes round.
+    var isPlausible: Bool {
+        let range = 0...Self.maxSavedCount
+        let counts = [currentStreak, longestStreak, totalAttempts, totalSolved, totalPoints,
+                      levelAttempts ?? 0, levelSolves ?? 0]
+            + Array(typePreferences.values)
+            + Array(solvedCountsByDifficulty.values)
+            + puzzleStats.values.flatMap { [$0.attempts, $0.solves] }
+        return counts.allSatisfy(range.contains)
+            && currentStreak <= longestStreak
+            && (0...23).contains(preferredNotificationHour)
+    }
+}
+
 // MARK: - PuzzleAttempt
 
 /// Represents a single attempt at solving a puzzle (for data collection).
