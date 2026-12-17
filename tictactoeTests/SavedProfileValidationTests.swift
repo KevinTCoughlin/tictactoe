@@ -75,10 +75,14 @@ final class SavedProfileValidationTests: XCTestCase {
             XCTAssertTrue((0...23).contains(manager.userProfile.preferredNotificationHour))
         }
 
-        // Large but reachable counts still load.
-        var big = setting("totalAttempts", to: 1_000_000, in: good)
+        // Large counts still load, and keep loading after more play.
+        var big = setting("totalAttempts", to: Int(Int32.max) + 5, in: good)
         big = setting("totalSolved", to: 900_000, in: big)
-        XCTAssertEqual(PuzzleManager.decodeProfile(from: Data(big.utf8))?.totalAttempts, 1_000_000)
+        var profile = try XCTUnwrap(PuzzleManager.decodeProfile(from: Data(big.utf8)))
+        XCTAssertEqual(profile.totalAttempts, Int(Int32.max) + 5)
+        profile.recordPuzzleAttempt(puzzle: PuzzleGenerator().generateDailyPuzzle(for: PuzzleDay(year: 2026, month: 3, day: 2)),
+                                    solved: true, timeInSeconds: 2)
+        XCTAssertNotNil(PuzzleManager.decodeProfile(from: try JSONEncoder().encode(profile)))
     }
 
     /// A per-puzzle count at `Int.max` trapped in the same way.

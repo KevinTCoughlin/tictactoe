@@ -442,9 +442,10 @@ public struct UserPuzzleProfile: Codable {
 
 extension UserPuzzleProfile {
 
-    /// The largest count a saved profile may hold. Far beyond real play, and
-    /// far enough below `Int.max` that adding to it can never overflow.
-    static let maxSavedCount = Int(Int32.max)
+    /// The largest count a saved profile may hold. No one plays that many
+    /// puzzles, and it is far enough below `Int.max` that the counts can
+    /// keep growing without overflowing.
+    static let maxSavedCount = Int.max / 2
 
     /// Whether a decoded profile could have been saved by the app. A damaged
     /// or edited save can hold counts that trap on the next `+= 1`, a
