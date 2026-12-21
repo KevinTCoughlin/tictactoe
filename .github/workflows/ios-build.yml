@@ -22,7 +22,9 @@ jobs:
 
     steps:
     - name: Checkout Repository
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        persist-credentials: false
 
     - name: Install xcpretty
       run: gem install xcpretty --no-document
@@ -36,15 +38,15 @@ jobs:
       run: xcodebuild -showsdks
       
     - name: List Available Schemes
-      run: xcodebuild -list -project "${{ env.PROJECT }}"
+      run: xcodebuild -list -project "$PROJECT"
       
     - name: Build and Test
       run: |
         set -o pipefail
         xcodebuild clean test \
-          -project "${{ env.PROJECT }}" \
-          -scheme "${{ env.SCHEME }}" \
-          -configuration ${{ env.CONFIGURATION }} \
+          -project "$PROJECT" \
+          -scheme "$SCHEME" \
+          -configuration "$CONFIGURATION" \
           -sdk iphonesimulator \
           -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=latest' \
           -derivedDataPath build \
@@ -74,7 +76,7 @@ jobs:
 
     - name: Upload Test Results
       if: failure()
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: test-results
         path: |
@@ -85,7 +87,7 @@ jobs:
 
     - name: Archive Build Artifacts
       if: success()
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: ios-build
         path: |
