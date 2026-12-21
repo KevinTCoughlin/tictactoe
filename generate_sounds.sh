@@ -1,4 +1,5 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -euo pipefail
 
 # generate_sounds.sh
 # Script to generate placeholder sound files for tic-tac-toe game
@@ -8,13 +9,14 @@ echo "🔊 Generating placeholder sound files for tic-tac-toe..."
 echo ""
 
 # Check if we're on macOS
-if [[ "$OSTYPE" != "darwin"* ]]; then
+if [[ "${OSTYPE:-}" != "darwin"* ]]; then
     echo "❌ This script requires macOS for afconvert"
     exit 1
 fi
 
 # Create a temporary directory
 TEMP_DIR=$(mktemp -d)
+trap 'rm -rf "${TEMP_DIR:-}"' EXIT
 OUTPUT_DIR="$(pwd)/Sounds"
 
 echo "📁 Creating output directory: $OUTPUT_DIR"
@@ -26,14 +28,16 @@ generate_tone() {
     local duration=$2
     local frequency=$3
     local description=$4
+    local -a freqs=()
+    read -ra freqs <<< "$frequency"
     
     echo "Creating: $filename ($description)"
     echo "  Duration: ${duration}s, Frequency: ${frequency}Hz"
     
     # Check if sox is available for tone generation
-    if command -v sox &> /dev/null; then
+    if command -v sox >/dev/null 2>&1; then
         # Generate with sox
-        sox -n -r 44100 -c 1 "$TEMP_DIR/${filename%.caf}.wav" synth $duration sine $frequency fade 0.01 $duration 0.01
+        sox -n -r 44100 -c 1 "$TEMP_DIR/${filename%.caf}.wav" synth "$duration" sine "${freqs[@]}" fade 0.01 "$duration" 0.01
         afconvert -f caff -d LEI16 "$TEMP_DIR/${filename%.caf}.wav" "$OUTPUT_DIR/$filename"
         echo "  ✅ Generated with sox"
     else
@@ -53,13 +57,10 @@ generate_tone "game_win.caf" 0.7 "523 659 784" "Winning chord (C-E-G)"
 generate_tone "game_draw.caf" 0.4 400 "Draw tone"
 generate_tone "game_reset.caf" 0.05 1000 "Reset click"
 
-# Cleanup
-rm -rf "$TEMP_DIR"
-
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo ""
 
-if command -v sox &> /dev/null; then
+if command -v sox >/dev/null 2>&1; then
     echo "✅ Sound files generated in: $OUTPUT_DIR"
     echo ""
     echo "Next steps:"
