@@ -94,4 +94,24 @@ final class GridLayoutTests: XCTestCase {
             }
         }
     }
+
+    /// A zero-sized frame (such as before initial view layout), non-positive
+    /// scaleFactor, or non-positive dimension used to divide by zero and trap
+    /// in `Int(NaN)` when converting a tap to a cell index.
+    @MainActor
+    func testDegenerateGridReturnsNilWithoutCrashing() {
+        let degenerateLayouts = [
+            GridLayout(frame: .zero, scaleFactor: 0.8, dimension: 3),
+            GridLayout(frame: CGRect(x: 0, y: 0, width: 0, height: 400), scaleFactor: 0.8, dimension: 3),
+            GridLayout(frame: CGRect(x: 0, y: 0, width: 400, height: 0), scaleFactor: 0.8, dimension: 3),
+            GridLayout(frame: CGRect(x: 0, y: 0, width: 400, height: 400), scaleFactor: 0, dimension: 3),
+            GridLayout(frame: CGRect(x: 0, y: 0, width: 400, height: 400), scaleFactor: -0.5, dimension: 3),
+            GridLayout(frame: CGRect(x: 0, y: 0, width: 400, height: 400), scaleFactor: 0.8, dimension: 0)
+        ]
+
+        for layout in degenerateLayouts {
+            XCTAssertNil(layout.cellIndex(at: layout.gridOrigin), "\(layout)")
+            XCTAssertNil(layout.cellIndex(at: .zero), "\(layout)")
+        }
+    }
 }
