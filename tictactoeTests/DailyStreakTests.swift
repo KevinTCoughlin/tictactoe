@@ -85,6 +85,18 @@ final class DailyStreakTests: XCTestCase {
         XCTAssertEqual(day(2027, 1, 1).days(since: day(2026, 12, 31)), 1)
     }
 
+    func testDecodingRejectsImpossibleCalendarDates() {
+        let decoder = JSONDecoder()
+        for (year, month, day) in [(2026, 2, 29), (2026, 2, 31), (2026, 4, 31), (2100, 2, 29)] {
+            let data = Data("{\"year\":\(year),\"month\":\(month),\"day\":\(day)}".utf8)
+            XCTAssertThrowsError(try decoder.decode(PuzzleDay.self, from: data), "\(year)-\(month)-\(day)")
+        }
+        for (year, month, day) in [(2024, 2, 29), (2000, 2, 29), (2026, 1, 31), (2026, 4, 30)] {
+            let data = Data("{\"year\":\(year),\"month\":\(month),\"day\":\(day)}".utf8)
+            XCTAssertNoThrow(try decoder.decode(PuzzleDay.self, from: data), "\(year)-\(month)-\(day)")
+        }
+    }
+
     func testDailyPuzzleIndexIsDeterministicPerDate() {
         let count = 15
         let today = day(2026, 12, 14)

@@ -48,13 +48,26 @@ public nonisolated struct PuzzleDay: Codable, Hashable, Comparable, Sendable, Cu
         let year = try container.decode(Int.self, forKey: .year)
         let month = try container.decode(Int.self, forKey: .month)
         let day = try container.decode(Int.self, forKey: .day)
-        guard (1...9999).contains(year), (1...12).contains(month), (1...31).contains(day) else {
+        guard (1...9999).contains(year), (1...12).contains(month),
+              (1...Self.daysInMonth(month, year: year)).contains(day) else {
             throw DecodingError.dataCorrupted(DecodingError.Context(
                 codingPath: decoder.codingPath,
                 debugDescription: "No such day: \(year)-\(month)-\(day)"
             ))
         }
         self.init(year: year, month: month, day: day)
+    }
+
+    private static func daysInMonth(_ month: Int, year: Int) -> Int {
+        switch month {
+        case 2:
+            let isLeapYear = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+            return isLeapYear ? 29 : 28
+        case 4, 6, 9, 11:
+            return 30
+        default:
+            return 31
+        }
     }
 
     /// The Gregorian date of `date` in `timeZone`.
