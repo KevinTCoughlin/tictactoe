@@ -29,6 +29,7 @@ struct GridLayout {
     
     /// The size of each cell in the grid.
     var cellSize: CGSize {
+        guard dimension > 0 else { return .zero }
         let minSide = min(frame.width, frame.height)
         let gridSize = minSide * scaleFactor
         let cellDimension = gridSize / CGFloat(dimension)
@@ -70,6 +71,7 @@ struct GridLayout {
     /// - Parameter point: The point to test, in scene coordinates.
     /// - Returns: The cell index if the point is within the grid, otherwise `nil`.
     func cellIndex(at point: CGPoint) -> Int? {
+        guard dimension > 0, cellSize.width > 0, cellSize.height > 0 else { return nil }
         guard isPointInGrid(point) else { return nil }
         
         // The far edges belong to the last column and row. Unclamped, a tap
